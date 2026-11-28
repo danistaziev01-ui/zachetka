@@ -10,9 +10,12 @@ body.portal { display: block; }
 .portal-feedback[data-error="true"]:not(:empty) { background: #fbe4e9; color: #87233e; }
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .narrow { max-width: 430px; }
+.login-card { margin-inline: auto; }
 .portal-form { display: grid; align-items: start; gap: 11px; margin-top: 15px; }
 .portal-form label, .portal-section-header label { display: grid; min-width: 0; gap: 5px; color: var(--ink); font-size: 13px; font-weight: 650; }
-.portal-form input, .portal-form select, .portal-section-header select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 11px; border: 1px solid #d9dcec; border-radius: 7px; font: inherit; background: #fff; color: var(--ink); }
+.portal-form input, .portal-form select, .portal-form textarea, .portal-section-header select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 11px; border: 1px solid #d9dcec; border-radius: 7px; font: inherit; background: #fff; color: var(--ink); }
+.portal-form .remember-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.portal-form .remember-option input { width: 16px; min-height: 0; height: 16px; margin: 0; accent-color: var(--violet); }
 .portal-form small { font-weight: 500; color: var(--muted); }
 .portal-form > button { justify-self: start; }
 .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -36,8 +39,13 @@ body.portal { display: block; }
 .portal-section-header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: end; gap: 12px; }
 .portal-section-header label { width: min(100%, 330px); }
 .portal-section-header p, #reset-target, #mark-target { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-.inline-form { display: flex; flex-wrap: wrap; align-items: end; }
-.inline-form label { flex: 1 1 165px; }
+.lesson-form { max-width: 680px; }
+.lesson-fields, .lesson-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.lesson-fields label { flex: 1 1 170px; }
+.custom-grading { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.custom-grading legend { padding: 0 4px; font-size: 13px; font-weight: 650; }
+.custom-grading textarea { resize: vertical; }
+.edit-lesson { margin-top: 5px; }
 .portal-table { overflow-x: auto; margin-top: 14px; }
 .portal-table table { min-width: 500px; }
 .portal-table .account-table th:first-child { position: static; width: auto; box-shadow: none; }

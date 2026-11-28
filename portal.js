@@ -5,12 +5,21 @@ const ready = /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(config?.url ?? "")
   && /^sb_publishable_[A-Za-z0-9_-]+$/.test(config?.publishableKey ?? "");
 const alias = "@accounts.zachetka.example";
 const storageKey = ready ? "zachetka.session:" + new URL(config.url).host : "";
+const rememberKey = storageKey + ":remember";
 const id = (name) => document.getElementById(name);
 const roles = { admin: "Администратор", teacher: "Преподаватель", student: "Студент" };
 const existingLogin = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const newLogin = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-let session = restoreSession();
+const lessonTypes = {
+  lecture: { title: "Лекция", choices: ["+", "Н"], hint: "+ — присутствовал, Н — пропуск." },
+  seminar: { title: "Семинар", choices: ["6", "7", "8", "9", "10"], hint: "От 6 до 10 баллов." },
+  exam: { title: "Экзамен", min: 0, max: 100, hint: "От 0 до 100 баллов." },
+  module: { title: "Модуль", min: 0, max: 100, hint: "От 0 до 100 баллов." },
+  legacy: { choices: ["1", "2", "3", "4", "5", "Н"], hint: "Шкала ранее созданного занятия." },
+};
+let session = restoreSession("sessionStorage", storageKey) ?? restoreSession("localStorage", rememberKey);
+let rememberSession = Boolean(session?.persistence_id);
 let refreshRequest;
 let profile;
 let journalVersion = 0;
@@ -19,11 +28,12 @@ let directoryKind = "teacher";
 let adminDirectory;
 let selectedUser;
 let selectedMark;
+let editingLesson = null;
 
-function restoreSession() {
+function restoreSession(storage, key) {
   if (!ready) return null;
   try {
-    const stored = JSON.parse(sessionStorage.getItem(storageKey));
+    const stored = JSON.parse(window[storage].getItem(key));
     return stored?.access_token && stored?.refresh_token && Number.isFinite(stored.expires_at) ? stored : null;
   } catch {
     return null;
@@ -31,14 +41,39 @@ function restoreSession() {
 }
 
 function storeSession(value) {
+  const previous = session;
   session = value;
+  let saved = false;
+  if (rememberSession) {
+    try {
+      if (value) {
+        localStorage.setItem(rememberKey, JSON.stringify(value));
+        saved = true;
+      } else if (restoreSession("localStorage", rememberKey)?.persistence_id === previous?.persistence_id) {
+        localStorage.removeItem(rememberKey);
+      }
+    } catch {
+      // Fall back to a tab session when persistent storage is blocked.
+    }
+  }
+  if (value && rememberSession && !saved) {
+    rememberSession = false;
+    delete value.persistence_id;
+  }
   try {
-    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
+    if (value && !saved) sessionStorage.setItem(storageKey, JSON.stringify(value));
     else sessionStorage.removeItem(storageKey);
   } catch {
     // Sign-in still works in this page if browser storage is unavailable.
   }
 }
+
+window.addEventListener("storage", (event) => {
+  if (!rememberSession || event.key !== rememberKey) return;
+  const latest = restoreSession("localStorage", rememberKey);
+  if (latest?.persistence_id === session?.persistence_id && latest) session = latest;
+  else showLogin();
+});
 
 function report(message, error = false) {
   const feedback = id("feedback");
@@ -78,30 +113,51 @@ async function api(path, { method = "GET", body, token, prefer, query } = {}) {
   return result;
 }
 
-function useAuthResponse(result) {
+function useAuthResponse(result, persistenceId) {
   const { access_token, refresh_token, expires_at, expires_in } = result;
-  storeSession({ access_token, refresh_token, expires_at: expires_at ?? Date.now() / 1000 + expires_in });
+  storeSession({
+    access_token, refresh_token, persistence_id: persistenceId,
+    expires_at: expires_at ?? Date.now() / 1000 + expires_in,
+  });
+}
+
+async function refreshSession() {
+  if (!session) throw new Error("Войдите в аккаунт.");
+  if (rememberSession) {
+    const current = restoreSession("localStorage", rememberKey);
+    if (!current || current.persistence_id !== session.persistence_id) {
+      showLogin();
+      throw new Error("Сеанс завершён. Войдите снова.");
+    }
+    session = current;
+  }
+  if (session.expires_at > Date.now() / 1000 + 30) return session.access_token;
+  const previous = session;
+  try {
+    const next = await api("/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      body: { refresh_token: previous.refresh_token },
+    });
+    if (session !== previous) throw new Error("Войдите в аккаунт.");
+    useAuthResponse(next, previous.persistence_id);
+    return session.access_token;
+  } catch (error) {
+    if (session === previous && error instanceof ApiError && error.status < 500) {
+      showLogin();
+      throw new Error("Сеанс завершён. Войдите снова.");
+    }
+    throw error;
+  }
 }
 
 async function sessionToken() {
   if (!session) throw new Error("Войдите в аккаунт.");
   if (session.expires_at > Date.now() / 1000 + 30) return session.access_token;
   if (!refreshRequest) {
-    const previous = session;
-    refreshRequest = api("/auth/v1/token?grant_type=refresh_token", {
-      method: "POST",
-      body: { refresh_token: previous.refresh_token },
-    }).then((next) => {
-      if (session !== previous) throw new Error("Войдите в аккаунт.");
-      useAuthResponse(next);
-      return session.access_token;
-    }).catch((error) => {
-      if (session === previous && error instanceof ApiError && error.status < 500) {
-        showLogin();
-        throw new Error("Сеанс завершён. Войдите снова.");
-      }
-      throw error;
-    }).finally(() => { refreshRequest = null; });
+    const refresh = rememberSession && navigator.locks
+      ? navigator.locks.request(rememberKey, refreshSession)
+      : refreshSession();
+    refreshRequest = refresh.finally(() => { refreshRequest = null; });
   }
   return refreshRequest;
 }
@@ -138,6 +194,9 @@ function fields(form) {
 function messageFor(error) {
   if (!(error instanceof ApiError)) return error.message;
   if (error.body?.code === "23505") return "Такая запись уже существует.";
+  if (error.body?.message === "zd_mark_out_of_scale") return "Эта отметка не входит в шкалу занятия.";
+  if (error.body?.message === "zd_existing_marks_out_of_scale") return "Новая шкала исключает уже выставленные отметки. Сначала измените эти отметки.";
+  if (error.body?.message === "zd_invalid_custom_scale") return "Проверьте настройки шкалы.";
   if (error.body?.code === "weak_password" || error.body?.code === "same_password") {
     return "Укажите новый пароль, соответствующий требованиям безопасности.";
   }
@@ -173,6 +232,7 @@ function handleForm(formId, handler) {
 
 function showLogin() {
   storeSession(null);
+  rememberSession = false;
   profile = null;
   journalVersion++;
   adminVersion++;
@@ -182,6 +242,7 @@ function showLogin() {
   for (const panel of ["admin-panel", "journal-panel", "password-panel", "sign-out"]) id(panel).hidden = true;
   for (const container of ["account-list", "assignments", "journal-list", "journal-picker"]) id(container).replaceChildren();
   for (const form of document.querySelectorAll(".portal-form")) form.reset();
+  resetLessonForm();
   id("login-panel").hidden = false;
   id("heading").textContent = "Личный кабинет";
   id("who").textContent = "";
@@ -366,6 +427,101 @@ function updateGroupField() {
   form.elements.groupId.disabled = !forStudent;
 }
 
+function lessonScale(lesson) {
+  if (lesson.kind !== "custom") return lessonTypes[lesson.kind ?? "legacy"];
+  const grading = lesson.grading;
+  return grading.type === "range"
+    ? { min: grading.min, max: grading.max, hint: `От ${grading.min} до ${grading.max} баллов.` }
+    : { choices: grading.values, hint: "Выберите отметку из списка." };
+}
+
+function updateLessonFields() {
+  const form = id("lesson-form");
+  const kind = form.elements.kind.value;
+  const custom = kind === "custom";
+  const choices = form.elements.scaleType.value === "choices";
+  const fieldset = id("custom-grading");
+  fieldset.hidden = fieldset.disabled = !custom;
+  id("grade-range").hidden = choices;
+  form.elements.gradeMin.disabled = form.elements.gradeMax.disabled = choices;
+  id("grade-choices").hidden = form.elements.gradeChoices.disabled = !choices;
+  id("lesson-scale-hint").textContent = lessonTypes[kind]?.hint ?? "";
+}
+
+function resetLessonForm() {
+  editingLesson = null;
+  const form = id("lesson-form");
+  form.reset();
+  form.elements.kind.disabled = false;
+  id("save-lesson").textContent = "Добавить занятие";
+  id("cancel-lesson-edit").hidden = true;
+  updateLessonFields();
+}
+
+function editCustomLesson(lesson) {
+  editingLesson = lesson;
+  const fields = id("lesson-form").elements;
+  fields.heldOn.value = lesson.held_on;
+  fields.kind.value = "custom";
+  fields.kind.disabled = true;
+  fields.title.value = lesson.title;
+  fields.scaleType.value = lesson.grading.type;
+  fields.gradeMin.value = lesson.grading.min ?? 0;
+  fields.gradeMax.value = lesson.grading.max ?? 10;
+  fields.gradeChoices.value = lesson.grading.values?.join("\n") ?? "";
+  id("save-lesson").textContent = "Сохранить изменения";
+  id("cancel-lesson-edit").hidden = false;
+  updateLessonFields();
+  fields.title.focus();
+}
+
+function customGrading(values) {
+  if (values.scaleType === "choices") {
+    const choices = values.gradeChoices.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+    if (!choices.length || choices.length > 30 || new Set(choices).size !== choices.length
+      || choices.some((choice) => choice.length > 32 || /[\u0000-\u001f\u007f]/.test(choice))) {
+      throw new Error("Укажите от 1 до 30 разных отметок, до 32 символов каждая.");
+    }
+    return { type: "choices", values: choices };
+  }
+  const min = Number(values.gradeMin);
+  const max = Number(values.gradeMax);
+  if (!values.gradeMin || !values.gradeMax || !Number.isInteger(min) || !Number.isInteger(max)
+    || min < -9999 || max > 9999 || min > max) {
+    throw new Error("Введите целые числа от −9999 до 9999. Минимум должен быть не больше максимума.");
+  }
+  return { type: "range", min, max };
+}
+
+function openMarkEditor(lesson, studentId, journal, mark, label) {
+  const scale = lessonScale(lesson);
+  selectedMark = { studentId, lessonId: lesson.id, journal, scale };
+  let control;
+  if (scale.choices) {
+    control = document.createElement("select");
+    control.append(new Option("Выберите отметку", ""), ...scale.choices.map((value) =>
+      new Option(value === "Н" ? "Н — пропуск" : value, value),
+    ));
+  } else {
+    control = document.createElement("input");
+    control.type = "number";
+    control.min = scale.min;
+    control.max = scale.max;
+    control.step = 1;
+  }
+  control.id = "mark-value";
+  control.name = "mark";
+  control.required = true;
+  control.value = mark ?? "";
+  control.setAttribute("aria-describedby", "mark-scale-hint");
+  id("mark-input").replaceChildren(control);
+  id("mark-scale-hint").textContent = scale.hint;
+  id("mark-target").textContent = label;
+  id("remove-mark").hidden = mark == null;
+  id("mark-editor").showModal();
+  control.focus();
+}
+
 async function loadJournals() {
   const account = profile;
   const journals = await list("zd_journals", {
@@ -377,6 +533,7 @@ async function loadJournals() {
   picker.disabled = journals.length === 0;
   if (!picker.value && journals.length) picker.value = journals[0].id;
   picker.onchange = () => {
+    resetLessonForm();
     const chosen = journals.find((journal) => journal.id === picker.value);
     loadJournal(chosen).catch((error) => report(messageFor(error), true));
   };
@@ -398,41 +555,47 @@ async function loadJournal(journal) {
   id("journal-hint").textContent = "Загрузка журнала…";
   container.replaceChildren();
   const [lessons, students] = await Promise.all([
-    list("zd_lessons", { journal_id: "eq." + journal.id, select: "id,held_on,title,zd_marks(student_id,mark)", order: "held_on.asc,title.asc,id.asc" }),
+    list("zd_lessons", { journal_id: "eq." + journal.id, select: "id,held_on,title,kind,grading,zd_marks(student_id,mark)", order: "held_on.asc,title.asc,id.asc" }),
     teacherMode
       ? list("zd_profiles", { group_id: "eq." + journal.group_id, role: "eq.student", select: "id,full_name", order: "full_name.asc,id.asc" })
       : Promise.resolve([viewer]),
   ]);
   if (version !== journalVersion || profile !== viewer) return;
   id("journal-hint").textContent = teacherMode ? "Выберите ячейку, чтобы добавить, изменить или удалить запись." : "Н — пропуск, тире — нет записи.";
-  if (!lessons.length || !students.length) {
-    container.replaceChildren(emptyState(!lessons.length ? "В этом журнале ещё нет занятий." : "В группе ещё нет студентов."));
+  if (!lessons.length) {
+    container.replaceChildren(emptyState("В этом журнале ещё нет занятий."));
     return;
   }
 
   const columns = lessons.map((lesson) => dateFormat.format(new Date(lesson.held_on + "T00:00:00Z")));
-  const { table, body } = tableWithHead(["Студент", ...columns, "Ср. балл", "Пропуски"], "real-journal");
+  const { table, body } = tableWithHead(["Студент", ...columns, "Записей", "Пропуски"], "real-journal");
   for (const [index, lesson] of lessons.entries()) {
     const detail = document.createElement("small");
     detail.textContent = lesson.title;
-    table.tHead.rows[0].cells[index + 1].append(detail);
+    const header = table.tHead.rows[0].cells[index + 1];
+    header.append(detail);
+    if (teacherMode && lesson.kind === "custom") {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "row-action edit-lesson";
+      edit.textContent = "Изменить";
+      edit.setAttribute("aria-label", "Изменить занятие «" + lesson.title + "», " + columns[index]);
+      edit.addEventListener("click", () => editCustomLesson(lesson));
+      header.append(edit);
+    }
   }
   const marksByLesson = lessons.map(({ zd_marks }) => new Map(zd_marks.map(({ student_id, mark }) => [student_id, mark])));
   for (const student of students) {
     const row = body.insertRow();
     rowName(row, student.full_name);
-    let sum = 0;
     let count = 0;
     let absences = 0;
     for (const [index, lesson] of lessons.entries()) {
       const mark = marksByLesson[index].get(student.id);
       if (mark === "Н") absences++;
-      else if (mark) {
-        sum += Number(mark);
-        count++;
-      }
+      if (mark != null) count++;
       const badge = document.createElement(teacherMode ? "button" : "span");
-      const scoreClass = mark === "Н" ? "absent" : mark === "5" ? "high" : mark === "4" ? "mid" : mark ? "low" : "empty";
+      const scoreClass = mark === "Н" ? "absent" : mark === "+" ? "high" : mark != null ? "mid" : "empty";
       badge.className = "mark " + scoreClass;
       badge.textContent = mark ?? "—";
       const label = [student.full_name, columns[index], lesson.title, mark === "Н" ? "пропуск" : mark ?? "нет записи"].join(", ");
@@ -440,20 +603,15 @@ async function loadJournal(journal) {
       if (teacherMode) {
         badge.type = "button";
         badge.setAttribute("aria-label", label + ". Редактировать");
-        badge.addEventListener("click", () => {
-          selectedMark = { studentId: student.id, lessonId: lesson.id, journal };
-          id("portal-mark-form").elements.mark.value = mark ?? "";
-          id("mark-target").textContent = label;
-          id("remove-mark").hidden = !mark;
-          id("mark-editor").showModal();
-        });
+        badge.addEventListener("click", () => openMarkEditor(lesson, student.id, journal, mark, label));
       }
       row.insertCell().append(badge);
     }
-    row.insertCell().textContent = count ? (sum / count).toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—";
+    row.insertCell().textContent = count;
     row.insertCell().textContent = absences;
   }
   container.replaceChildren(table);
+  if (!students.length) container.prepend(emptyState("В группе ещё нет студентов."));
 }
 
 for (const dialog of document.querySelectorAll("dialog")) {
@@ -469,14 +627,15 @@ for (const dialog of document.querySelectorAll("dialog")) {
   });
 }
 
-handleForm("login-form", async ({ username, password }) => {
+handleForm("login-form", async ({ username, password, remember }) => {
   const login = username.trim().toLowerCase();
   if (!existingLogin.test(login)) throw new Error("Проверьте логин.");
   try {
     const result = await api("/auth/v1/token?grant_type=password", {
       method: "POST", body: { email: login + alias, password },
     });
-    useAuthResponse(result);
+    rememberSession = remember === "yes";
+    useAuthResponse(result, rememberSession ? crypto.randomUUID() : undefined);
   } catch (error) {
     if (error instanceof ApiError && error.status < 500) {
       throw new Error(error.status === 429 ? "Слишком много попыток. Повторите позднее." : "Неверный логин или пароль.");
@@ -486,6 +645,9 @@ handleForm("login-form", async ({ username, password }) => {
   id("login-form").reset();
   report("");
   await openCabinet();
+  if (remember === "yes" && profile && typeof PasswordCredential === "function" && navigator.credentials?.store) {
+    navigator.credentials.store(new PasswordCredential({ id: login, password, name: "Зачётка" })).catch(() => {});
+  }
 });
 
 id("sign-out").onclick = async () => {
@@ -541,25 +703,39 @@ handleForm("assignment-form", async ({ groupId, subjectId, teacherId }) => {
   await loadAdmin();
 });
 
-handleForm("lesson-form", async ({ title, heldOn }) => {
-  if (!title.trim()) throw new Error("Введите название занятия.");
-  await request("/rest/v1/zd_lessons", {
-    method: "POST",
-    body: { journal_id: id("journal-picker").value, held_on: heldOn, title: title.trim() },
-  });
-  id("lesson-form").reset();
-  report("Занятие добавлено.");
+handleForm("lesson-form", async (values) => {
+  const editing = editingLesson;
+  const kind = editing ? "custom" : values.kind;
+  const title = kind === "custom" ? values.title?.trim() : lessonTypes[kind]?.title;
+  if (!title) throw new Error(kind === "custom" ? "Введите название занятия." : "Выберите вид занятия.");
+  const fields = { held_on: values.heldOn, title, grading: kind === "custom" ? customGrading(values) : null };
+  if (editing) {
+    const updated = await request("/rest/v1/zd_lessons", {
+      method: "PATCH", query: { id: "eq." + editing.id }, prefer: "return=representation", body: fields,
+    });
+    if (!updated?.length) throw new Error("Занятие недоступно для редактирования.");
+  } else {
+    await request("/rest/v1/zd_lessons", {
+      method: "POST", body: { ...fields, kind, journal_id: id("journal-picker").value },
+    });
+  }
+  resetLessonForm();
+  report(editing ? "Изменения занятия сохранены." : "Занятие добавлено.");
   await loadJournals();
 });
 
 handleForm("portal-mark-form", async ({ mark }, intent) => {
-  const { lessonId, studentId, journal } = selectedMark;
+  const { lessonId, studentId, journal, scale } = selectedMark;
   if (intent === "delete") {
     await request("/rest/v1/zd_marks", { method: "DELETE", query: { lesson_id: "eq." + lessonId, student_id: "eq." + studentId } });
   } else {
+    const number = Number(mark);
+    const allowed = scale.choices ? scale.choices.includes(mark)
+      : Boolean(mark) && Number.isInteger(number) && number >= scale.min && number <= scale.max;
+    if (!allowed) throw new Error("Эта отметка не входит в шкалу занятия.");
     await request("/rest/v1/zd_marks", {
       method: "POST", query: { on_conflict: "lesson_id,student_id" }, prefer: "resolution=merge-duplicates",
-      body: { lesson_id: lessonId, student_id: studentId, mark },
+      body: { lesson_id: lessonId, student_id: studentId, mark: scale.choices ? mark : String(number) },
     });
   }
   id("mark-editor").close();
@@ -569,6 +745,9 @@ handleForm("portal-mark-form", async ({ mark }, intent) => {
 });
 
 id("account-form").elements.role.onchange = updateGroupField;
+id("lesson-form").elements.kind.onchange = updateLessonFields;
+id("lesson-form").elements.scaleType.onchange = updateLessonFields;
+id("cancel-lesson-edit").onclick = resetLessonForm;
 id("directory-search").addEventListener("input", renderDirectory);
 const directoryButtons = document.querySelectorAll("[data-directory]");
 for (const button of directoryButtons) {

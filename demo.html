@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191b39">
+  <title>Зачётка — электронный дневник</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">▥</span>
+      <div><strong>Зачётка</strong><small>Дневник вуза</small></div>
+    </div>
+    <nav aria-label="Разделы дневника">
+      <button class="nav-item" id="journal-tab" type="button" aria-current="page"><span aria-hidden="true">▤</span>Журнал</button>
+      <button class="nav-item" id="attendance-tab" type="button"><span aria-hidden="true">◷</span>Посещаемость</button>
+      <a class="nav-item" href="index.html"><span aria-hidden="true">↪</span>Вход в аккаунт</a>
+    </nav>
+    <div class="profile">
+      <span class="avatar" id="profile-initials" aria-hidden="true">ИВ</span>
+      <div><strong id="profile-name">Ирина Волкова</strong><small id="profile-role">Преподаватель</small></div>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <span class="term"><span aria-hidden="true"></span>Осенний семестр 2026</span>
+      <fieldset class="role-switch">
+        <legend class="sr-only">Демонстрационный режим</legend>
+        <label><input type="radio" name="role" value="teacher" checked><span>Преподаватель</span></label>
+        <label><input type="radio" name="role" value="student"><span>Студент</span></label>
+      </fieldset>
+    </header>
+
+    <div class="workspace">
+      <section class="overview" aria-labelledby="page-title">
+        <div class="banner">
+          <div class="banner-copy">
+            <h1 id="page-title">Электронный журнал</h1>
+            <p id="page-description">Оценки и пропуски по занятиям</p>
+          </div>
+        </div>
+        <dl class="stats">
+          <div><dt id="count-label">Студентов</dt><dd id="student-count"></dd></div>
+          <div><dt>Средний балл</dt><dd id="average"></dd></div>
+          <div><dt>Пропусков</dt><dd id="absence-count"></dd></div>
+        </dl>
+      </section>
+
+      <section class="journal" aria-labelledby="subject-title">
+        <div class="journal-header">
+          <div>
+            <h2 id="subject-title"></h2>
+            <p id="journal-meta"></p>
+          </div>
+          <div class="journal-actions">
+            <label class="sr-only" for="subject">Дисциплина</label>
+            <select id="subject"></select>
+            <button type="button" class="primary" id="add-mark">+ Добавить запись</button>
+          </div>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="subject-title">
+          <table id="marks"></table>
+        </div>
+        <div class="journal-footer">
+          <div class="legend" id="legend"></div>
+          <span id="mode-hint"></span>
+        </div>
+      </section>
+      <p class="demo-note">Демо-данные · Изменения хранятся в этом браузере</p>
+      <p class="toast" id="notice" role="status"></p>
+    </div>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="mark-form">
+      <div class="dialog-header">
+        <h2 id="editor-title">Запись в журнале</h2>
+        <button type="button" class="close" id="close-editor" aria-label="Закрыть">×</button>
+      </div>
+      <div class="editor-fields">
+        <label>Студент<select id="edit-student"></select></label>
+        <label>Занятие<select id="edit-lesson"></select></label>
+      </div>
+      <fieldset id="mark-options">
+        <legend>Оценка или пропуск</legend>
+        <div id="choices" class="choices"></div>
+      </fieldset>
+      <div class="dialog-actions">
+        <button type="button" class="delete" id="delete-mark">Удалить запись</button>
+        <button type="submit" class="primary" id="save-mark">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

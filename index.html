@@ -4,94 +4,156 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#191b39">
-  <title>Зачётка — электронный дневник</title>
+  <title>Личный кабинет — Зачётка</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="portal.css?v=lesson-scales">
+  <script src="portal-config.js" defer></script>
+  <script src="portal.js?v=lesson-scales" defer></script>
 </head>
-<body>
-  <aside class="sidebar">
+<body class="portal">
+  <header class="portal-header">
     <div class="brand">
       <span class="brand-icon" aria-hidden="true">▥</span>
       <div><strong>Зачётка</strong><small>Дневник вуза</small></div>
     </div>
-    <nav aria-label="Разделы дневника">
-      <button class="nav-item" id="journal-tab" type="button" aria-current="page"><span aria-hidden="true">▤</span>Журнал</button>
-      <button class="nav-item" id="attendance-tab" type="button"><span aria-hidden="true">◷</span>Посещаемость</button>
-      <a class="nav-item" href="portal.html"><span aria-hidden="true">↪</span>Вход в аккаунт</a>
-    </nav>
-    <div class="profile">
-      <span class="avatar" id="profile-initials" aria-hidden="true">ИВ</span>
-      <div><strong id="profile-name">Ирина Волкова</strong><small id="profile-role">Преподаватель</small></div>
-    </div>
-  </aside>
-
-  <main>
-    <header class="topbar">
-      <span class="term"><span aria-hidden="true"></span>Осенний семестр 2026</span>
-      <fieldset class="role-switch">
-        <legend class="sr-only">Демонстрационный режим</legend>
-        <label><input type="radio" name="role" value="teacher" checked><span>Преподаватель</span></label>
-        <label><input type="radio" name="role" value="student"><span>Студент</span></label>
-      </fieldset>
-    </header>
-
-    <div class="workspace">
-      <section class="overview" aria-labelledby="page-title">
-        <div class="banner">
-          <div class="banner-copy">
-            <h1 id="page-title">Электронный журнал</h1>
-            <p id="page-description">Оценки и пропуски по занятиям</p>
-          </div>
+    <a href="demo.html">Демо-журнал</a>
+    <button type="button" id="sign-out" hidden>Выйти</button>
+  </header>
+  <main class="workspace">
+    <section class="banner portal-banner" aria-labelledby="heading">
+      <div><h1 id="heading">Личный кабинет</h1><p id="who"></p></div>
+    </section>
+    <p id="feedback" class="portal-feedback" role="status" aria-live="polite"></p>
+    <section id="login-panel" class="panel narrow login-card" aria-labelledby="login-title">
+      <h2 id="login-title">Вход в дневник</h2>
+      <form id="login-form" class="portal-form" method="post" autocomplete="on">
+        <label>Логин<input name="username" required autocomplete="username" autocapitalize="none" maxlength="32"></label>
+        <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
+        <label class="remember-option"><input name="remember" type="checkbox" value="yes"> Запомнить вход на этом устройстве</label>
+        <button class="primary" type="submit">Войти</button>
+      </form>
+    </section>
+    <section id="admin-panel" hidden aria-label="Управление дневником">
+      <section class="panel directory" aria-labelledby="directory-heading">
+        <div class="portal-section-header">
+          <h2 id="directory-heading">Преподаватели, студенты и группы</h2>
+          <button type="button" class="row-action" id="refresh-directory">Обновить список</button>
         </div>
-        <dl class="stats">
-          <div><dt id="count-label">Студентов</dt><dd id="student-count"></dd></div>
-          <div><dt>Средний балл</dt><dd id="average"></dd></div>
-          <div><dt>Пропусков</dt><dd id="absence-count"></dd></div>
-        </dl>
+        <div class="directory-tools">
+          <div class="directory-filters" role="group" aria-label="Какой список показать">
+            <button type="button" data-directory="teacher" aria-pressed="true">Преподаватели <span id="teacher-total"></span></button>
+            <button type="button" data-directory="student" aria-pressed="false">Студенты <span id="student-total"></span></button>
+            <button type="button" data-directory="group" aria-pressed="false">Группы <span id="group-total"></span></button>
+          </div>
+          <label class="sr-only" for="directory-search">Поиск по текущему списку</label>
+          <input id="directory-search" type="search" placeholder="Поиск по списку" autocomplete="off">
+        </div>
+        <div id="account-list" class="portal-table directory-list" role="region" tabindex="0" aria-label="Список преподавателей"></div>
       </section>
-
-      <section class="journal" aria-labelledby="subject-title">
-        <div class="journal-header">
-          <div>
-            <h2 id="subject-title"></h2>
-            <p id="journal-meta"></p>
+      <div class="admin-grid">
+        <section class="panel">
+          <h2>Новая группа</h2>
+          <form id="group-form" class="portal-form">
+            <label>Название<input name="name" required maxlength="80" placeholder="ИТ-21"></label>
+            <button class="primary" type="submit">Добавить группу</button>
+          </form>
+        </section>
+        <section class="panel">
+          <h2>Новая дисциплина</h2>
+          <form id="subject-form" class="portal-form">
+            <label>Название<input name="name" required maxlength="120" placeholder="Дискретная математика"></label>
+            <button class="primary" type="submit">Добавить дисциплину</button>
+          </form>
+        </section>
+        <section class="panel">
+          <h2>Новый аккаунт</h2>
+          <form id="account-form" class="portal-form" autocomplete="off">
+            <label>Фамилия и имя<input name="fullName" required maxlength="120"></label>
+            <label>Роль<select name="role"><option value="student">Студент</option><option value="teacher">Преподаватель</option></select></label>
+            <label id="account-group-label">Группа<select name="groupId" required></select></label>
+            <label>Логин<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,31}" title="От 3 до 32 символов. Латинские буквы, цифры, дефис или подчёркивание." autocomplete="off" autocapitalize="none" spellcheck="false"><small>3–32 символа без точек. Например, ivanov_1.</small></label>
+            <label>Начальный пароль<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"><small>Минимум 12 символов. Передайте пароль пользователю лично.</small></label>
+            <button class="primary" type="submit">Создать аккаунт</button>
+          </form>
+        </section>
+        <section class="panel">
+          <h2>Назначение преподавателя</h2>
+          <form id="assignment-form" class="portal-form">
+            <label>Группа<select name="groupId" required></select></label>
+            <label>Дисциплина<select name="subjectId" required></select></label>
+            <label>Преподаватель<select name="teacherId" required aria-describedby="assignment-hint"></select></label>
+            <p id="assignment-hint" class="assignment-hint"></p>
+            <button class="primary" type="submit">Сохранить назначение</button>
+          </form>
+          <ul id="assignments" class="assignments"></ul>
+        </section>
+      </div>
+    </section>
+    <section id="journal-panel" class="panel" hidden aria-labelledby="journal-heading">
+      <div class="portal-section-header">
+        <div><h2 id="journal-heading">Оценки и пропуски</h2><p id="journal-hint"></p></div>
+        <label>Журнал<select id="journal-picker"></select></label>
+      </div>
+      <form id="lesson-form" class="portal-form lesson-form" hidden>
+        <div class="lesson-fields">
+          <label>Дата занятия<input name="heldOn" type="date" required></label>
+          <label>Вид занятия<select name="kind" required>
+            <option value="">Выберите вид занятия</option>
+            <option value="lecture">Лекция</option>
+            <option value="seminar">Семинар</option>
+            <option value="exam">Экзамен</option>
+            <option value="module">Модуль</option>
+            <option value="custom">Своё занятие</option>
+          </select></label>
+        </div>
+        <p class="assignment-hint" id="lesson-scale-hint"></p>
+        <fieldset id="custom-grading" class="custom-grading" hidden disabled>
+          <legend>Своё занятие</legend>
+          <div class="lesson-fields">
+            <label>Название<input name="title" maxlength="120" required placeholder="Например, лабораторная работа"></label>
+            <label>Способ оценки<select name="scaleType">
+              <option value="range">Диапазон баллов</option>
+              <option value="choices">Список отметок</option>
+            </select></label>
           </div>
-          <div class="journal-actions">
-            <label class="sr-only" for="subject">Дисциплина</label>
-            <select id="subject"></select>
-            <button type="button" class="primary" id="add-mark">+ Добавить запись</button>
+          <div id="grade-range" class="lesson-fields">
+            <label>Минимум<input name="gradeMin" type="number" min="-9999" max="9999" step="1" value="0" required></label>
+            <label>Максимум<input name="gradeMax" type="number" min="-9999" max="9999" step="1" value="10" required></label>
           </div>
+          <label id="grade-choices" hidden>Отметки<textarea name="gradeChoices" rows="3" maxlength="1020" required disabled placeholder="зачёт&#10;незачёт&#10;Н"></textarea><small>От 1 до 30 разных отметок, по одной на строку.</small></label>
+        </fieldset>
+        <div class="lesson-actions">
+          <button class="primary" type="submit" id="save-lesson">Добавить занятие</button>
+          <button type="button" class="row-action" id="cancel-lesson-edit" hidden>Отменить редактирование</button>
         </div>
-        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="subject-title">
-          <table id="marks"></table>
-        </div>
-        <div class="journal-footer">
-          <div class="legend" id="legend"></div>
-          <span id="mode-hint"></span>
-        </div>
-      </section>
-      <p class="demo-note">Демо-данные · Изменения хранятся в этом браузере</p>
-      <p class="toast" id="notice" role="status"></p>
-    </div>
+      </form>
+      <div id="journal-list" class="portal-table" role="region" tabindex="0" aria-labelledby="journal-heading"></div>
+    </section>
+    <details id="password-panel" class="panel narrow" hidden>
+      <summary>Изменить свой пароль</summary>
+      <form id="own-password-form" class="portal-form">
+        <label>Новый пароль<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></label>
+        <button class="primary" type="submit">Изменить пароль</button>
+      </form>
+    </details>
   </main>
-
-  <dialog id="editor" aria-labelledby="editor-title">
-    <form id="mark-form">
-      <div class="dialog-header">
-        <h2 id="editor-title">Запись в журнале</h2>
-        <button type="button" class="close" id="close-editor" aria-label="Закрыть">×</button>
-      </div>
-      <div class="editor-fields">
-        <label>Студент<select id="edit-student"></select></label>
-        <label>Занятие<select id="edit-lesson"></select></label>
-      </div>
-      <fieldset id="mark-options">
-        <legend>Оценка или пропуск</legend>
-        <div id="choices" class="choices"></div>
-      </fieldset>
+  <dialog id="password-editor" aria-labelledby="reset-title">
+    <form id="reset-form" class="portal-form">
+      <div class="dialog-header"><h2 id="reset-title">Новый пароль</h2><button type="button" class="close" aria-label="Закрыть" data-close>×</button></div>
+      <p id="reset-target"></p>
+      <label>Пароль<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></label>
+      <button class="primary" type="submit">Установить пароль</button>
+    </form>
+  </dialog>
+  <dialog id="mark-editor" aria-labelledby="mark-title">
+    <form id="portal-mark-form" class="portal-form">
+      <div class="dialog-header"><h2 id="mark-title">Запись в журнале</h2><button type="button" class="close" aria-label="Закрыть" data-close>×</button></div>
+      <p id="mark-target"></p>
+      <label for="mark-value">Отметка <span id="mark-input"></span></label>
+      <p class="assignment-hint" id="mark-scale-hint"></p>
       <div class="dialog-actions">
-        <button type="button" class="delete" id="delete-mark">Удалить запись</button>
-        <button type="submit" class="primary" id="save-mark">Сохранить</button>
+        <button class="delete" id="remove-mark" type="submit" name="intent" value="delete" formnovalidate>Удалить запись</button>
+        <button class="primary" type="submit" name="intent" value="save">Сохранить</button>
       </div>
     </form>
   </dialog>
