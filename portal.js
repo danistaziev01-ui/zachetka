@@ -772,8 +772,8 @@ id("refresh-directory").addEventListener("click", async (event) => {
 });
 
 if (!ready) {
-  id("login-form").querySelectorAll("input,button").forEach((field) => { field.disabled = true; });
   report("Вход в аккаунт станет доступен после подключения сервера дневника.");
-} else if (session) {
-  openCabinet().catch((error) => report(messageFor(error), true));
+} else {
+  id("login-controls").disabled = false;
+  if (session) openCabinet().catch((error) => report(messageFor(error), true));
 }

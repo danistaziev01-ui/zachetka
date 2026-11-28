@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#191b39">
   <title>Личный кабинет — Зачётка</title>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="portal.css?v=lesson-scales">
+  <link rel="stylesheet" href="portal.css?v=lesson-scales-2">
   <script src="portal-config.js" defer></script>
-  <script src="portal.js?v=lesson-scales" defer></script>
+  <script src="portal.js?v=lesson-scales-2" defer></script>
 </head>
 <body class="portal">
   <header class="portal-header">
@@ -27,11 +27,15 @@
     <section id="login-panel" class="panel narrow login-card" aria-labelledby="login-title">
       <h2 id="login-title">Вход в дневник</h2>
       <form id="login-form" class="portal-form" method="post" autocomplete="on">
-        <label>Логин<input name="username" required autocomplete="username" autocapitalize="none" maxlength="32"></label>
-        <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
-        <label class="remember-option"><input name="remember" type="checkbox" value="yes"> Запомнить вход на этом устройстве</label>
-        <button class="primary" type="submit">Войти</button>
+        <fieldset id="login-controls" disabled>
+          <legend class="sr-only">Данные для входа</legend>
+          <label>Логин<input name="username" required autocomplete="username" autocapitalize="none" maxlength="32"></label>
+          <label>Пароль<input name="password" type="password" required autocomplete="current-password"></label>
+          <label class="remember-option"><input name="remember" type="checkbox" value="yes"> Запомнить вход на этом устройстве</label>
+          <button class="primary" type="submit">Войти</button>
+        </fieldset>
       </form>
+      <noscript><p>Для входа включите JavaScript в браузере.</p></noscript>
     </section>
     <section id="admin-panel" hidden aria-label="Управление дневником">
       <section class="panel directory" aria-labelledby="directory-heading">
