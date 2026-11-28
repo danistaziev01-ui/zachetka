@@ -7,12 +7,16 @@ const alias = "@accounts.zachetka.example";
 const storageKey = ready ? "zachetka.session:" + new URL(config.url).host : "";
 const id = (name) => document.getElementById(name);
 const roles = { admin: "Администратор", teacher: "Преподаватель", student: "Студент" };
-const validLogin = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const existingLogin = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const newLogin = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 let session = restoreSession();
 let refreshRequest;
 let profile;
 let journalVersion = 0;
+let adminVersion = 0;
+let directoryKind = "teacher";
+let adminDirectory;
 let selectedUser;
 let selectedMark;
 
@@ -171,6 +175,9 @@ function showLogin() {
   storeSession(null);
   profile = null;
   journalVersion++;
+  adminVersion++;
+  adminDirectory = null;
+  id("directory-search").value = "";
   for (const editor of document.querySelectorAll("dialog[open]")) editor.close();
   for (const panel of ["admin-panel", "journal-panel", "password-panel", "sign-out"]) id(panel).hidden = true;
   for (const container of ["account-list", "assignments", "journal-list", "journal-picker"]) id(container).replaceChildren();
@@ -241,23 +248,29 @@ function rowName(row, value) {
 
 async function loadAdmin() {
   const account = profile;
+  const version = ++adminVersion;
   const [groups, subjects, users, journals] = await Promise.all([
     list("zd_groups", { order: "name.asc,id.asc" }),
     list("zd_subjects", { order: "name.asc,id.asc" }),
     list("zd_profiles", { order: "full_name.asc,id.asc" }),
     list("zd_journals"),
   ]);
-  if (account !== profile) return;
+  if (account !== profile || version !== adminVersion) return;
   const names = (rows, field) => new Map(rows.map((row) => [row.id, row[field]]));
   const groupNames = names(groups, "name");
   const subjectNames = names(subjects, "name");
   const userNames = names(users, "full_name");
   const accountForm = id("account-form");
   const assignment = id("assignment-form");
-  selectOptions(accountForm.elements.groupId, groups, "Выберите группу");
-  selectOptions(assignment.elements.groupId, groups, "Выберите группу");
-  selectOptions(assignment.elements.subjectId, subjects, "Выберите дисциплину");
-  selectOptions(assignment.elements.teacherId, users.filter((user) => user.role === "teacher"), "Выберите преподавателя", (user) => user.full_name);
+  const teachers = users.filter((user) => user.role === "teacher");
+  const students = users.filter((user) => user.role === "student");
+  selectOptions(accountForm.elements.groupId, groups, groups.length ? "Выберите группу" : "Сначала добавьте группу");
+  selectOptions(assignment.elements.groupId, groups, groups.length ? "Выберите группу" : "Групп пока нет");
+  selectOptions(assignment.elements.subjectId, subjects, subjects.length ? "Выберите дисциплину" : "Дисциплин пока нет");
+  selectOptions(assignment.elements.teacherId, teachers, teachers.length ? "Выберите преподавателя" : "Преподавателей пока нет",
+    (user) => user.full_name + " · " + user.username);
+  assignment.elements.teacherId.disabled = teachers.length === 0;
+  id("assignment-hint").textContent = teachers.length ? "" : "Создайте аккаунт с ролью «Преподаватель», чтобы сделать назначение.";
   const labels = journals.map((journal) => [groupNames.get(journal.group_id), subjectNames.get(journal.subject_id),
     userNames.get(journal.teacher_id)].join(" · "));
   id("assignments").replaceChildren(...labels.map((label) => {
@@ -266,25 +279,72 @@ async function loadAdmin() {
     return item;
   }));
 
-  const { table, body } = tableWithHead(["Пользователь", "Роль", "Группа", "Логин", "Действие"], "account-table");
-  for (const user of users) {
+  const members = new Map();
+  for (const student of students) {
+    if (!members.has(student.group_id)) members.set(student.group_id, []);
+    members.get(student.group_id).push(student.full_name);
+  }
+  const teacherAssignments = new Map();
+  const groupAssignments = new Map();
+  for (const journal of journals) {
+    if (!teacherAssignments.has(journal.teacher_id)) teacherAssignments.set(journal.teacher_id, []);
+    if (!groupAssignments.has(journal.group_id)) groupAssignments.set(journal.group_id, []);
+    teacherAssignments.get(journal.teacher_id).push(groupNames.get(journal.group_id) + " · " + subjectNames.get(journal.subject_id));
+    groupAssignments.get(journal.group_id).push(subjectNames.get(journal.subject_id) + " · " + userNames.get(journal.teacher_id));
+  }
+
+  adminDirectory = {
+    teacher: teachers.map((user) => ({
+      name: user.full_name, user, cells: [user.username, teacherAssignments.get(user.id)?.join("\n") ?? "Без назначений"],
+    })),
+    student: students.map((user) => ({
+      name: user.full_name, user, cells: [user.username, groupNames.get(user.group_id) ?? "—"],
+    })),
+    group: groups.map((group) => ({
+      name: group.name,
+      cells: [String(members.get(group.id)?.length ?? 0), members.get(group.id)?.join("\n") ?? "—",
+        groupAssignments.get(group.id)?.join("\n") ?? "—"],
+    })),
+  };
+  renderDirectory();
+}
+
+function renderDirectory() {
+  if (!adminDirectory) return;
+  const settings = {
+    teacher: { label: "Список преподавателей", empty: "Преподавателей пока нет.", headers: ["Преподаватель", "Логин", "Группы и дисциплины", "Действие"] },
+    student: { label: "Список студентов", empty: "Студентов пока нет.", headers: ["Студент", "Логин", "Группа", "Действие"] },
+    group: { label: "Список групп", empty: "Групп пока нет.", headers: ["Группа", "Студентов", "Состав группы", "Дисциплины и преподаватели"] },
+  };
+  for (const [type, rows] of Object.entries(adminDirectory)) id(type + "-total").textContent = rows.length;
+  const container = id("account-list");
+  const section = settings[directoryKind];
+  const search = id("directory-search").value.trim().toLocaleLowerCase("ru");
+  const records = adminDirectory[directoryKind].filter(({ name, cells }) =>
+    [name, ...cells].some((text) => text.toLocaleLowerCase("ru").includes(search)),
+  );
+  container.setAttribute("aria-label", section.label);
+  if (!records.length) {
+    container.replaceChildren(emptyState(search ? "По этому запросу ничего не найдено." : section.empty));
+    return;
+  }
+  const { table, body } = tableWithHead(section.headers, "account-table " + directoryKind + "-directory");
+  for (const { name, cells, user } of records) {
     const row = body.insertRow();
-    rowName(row, user.full_name);
-    for (const value of [roles[user.role], groupNames.get(user.group_id) ?? "—", user.username]) row.insertCell().textContent = value;
-    const action = row.insertCell();
-    if (user.role !== "admin") {
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.className = "row-action";
-      reset.textContent = "Сменить пароль";
-      reset.setAttribute("aria-label", "Сменить пароль: " + user.full_name);
-      reset.addEventListener("click", () => {
-        selectedUser = user.id;
-        id("reset-target").textContent = user.full_name + " · " + user.username;
-        id("password-editor").showModal();
-      });
-      action.append(reset);
-    }
+    rowName(row, name);
+    for (const value of cells) row.insertCell().textContent = value;
+    if (!user) continue;
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "row-action";
+    reset.textContent = "Сменить пароль";
+    reset.setAttribute("aria-label", "Сменить пароль: " + name);
+    reset.addEventListener("click", () => {
+      selectedUser = user.id;
+      id("reset-target").textContent = name + " · " + user.username;
+      id("password-editor").showModal();
+    });
+    row.insertCell().append(reset);
   }
   id("account-list").replaceChildren(table);
 }
@@ -411,7 +471,7 @@ for (const dialog of document.querySelectorAll("dialog")) {
 
 handleForm("login-form", async ({ username, password }) => {
   const login = username.trim().toLowerCase();
-  if (!validLogin.test(login)) throw new Error("Проверьте логин.");
+  if (!existingLogin.test(login)) throw new Error("Проверьте логин.");
   try {
     const result = await api("/auth/v1/token?grant_type=password", {
       method: "POST", body: { email: login + alias, password },
@@ -448,7 +508,9 @@ for (const [formId, table, message] of [
 }
 
 handleForm("account-form", async (values) => {
-  const result = await adminRequest({ action: "create", ...values });
+  const username = values.username.trim().toLowerCase();
+  if (!newLogin.test(username)) throw new Error("Используйте логин из 3–32 символов без точек.");
+  const result = await adminRequest({ action: "create", ...values, username });
   id("account-form").reset();
   updateGroupField();
   report(result.message);
@@ -470,6 +532,7 @@ handleForm("own-password-form", async ({ password }) => {
 });
 
 handleForm("assignment-form", async ({ groupId, subjectId, teacherId }) => {
+  if (!teacherId) throw new Error("Сначала создайте аккаунт преподавателя.");
   await request("/rest/v1/rpc/zd_assign_teacher", {
     method: "POST",
     body: { target_group: groupId, target_subject: subjectId, target_teacher: teacherId },
@@ -506,6 +569,28 @@ handleForm("portal-mark-form", async ({ mark }, intent) => {
 });
 
 id("account-form").elements.role.onchange = updateGroupField;
+id("directory-search").addEventListener("input", renderDirectory);
+const directoryButtons = document.querySelectorAll("[data-directory]");
+for (const button of directoryButtons) {
+  button.addEventListener("click", () => {
+    directoryKind = button.dataset.directory;
+    for (const control of directoryButtons) control.setAttribute("aria-pressed", control === button);
+    id("directory-search").value = "";
+    renderDirectory();
+  });
+}
+id("refresh-directory").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await loadAdmin();
+    if (profile) report("Списки обновлены.");
+  } catch (error) {
+    report(messageFor(error), true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 if (!ready) {
   id("login-form").querySelectorAll("input,button").forEach((field) => { field.disabled = true; });

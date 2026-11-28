@@ -16,10 +16,23 @@ body.portal { display: block; }
 .portal-form small { font-weight: 500; color: var(--muted); }
 .portal-form > button { justify-self: start; }
 .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.accounts, #password-panel { margin-top: 14px; }
+#password-panel { margin-top: 14px; }
 #password-panel summary { cursor: pointer; font-weight: 650; }
 .assignments { margin: 14px 0 0; padding-left: 17px; color: var(--muted); font-size: 13px; }
 .assignments li + li { margin-top: 5px; }
+.assignment-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.assignment-hint:empty { display: none; }
+.directory { margin-bottom: 14px; }
+.directory-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 9px; margin-top: 14px; }
+.directory-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.directory-filters button, #directory-search { min-height: 35px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: #fff; font: inherit; font-size: 13px; }
+.directory-filters button[aria-pressed="true"] { border-color: #cbbcff; background: #eee8fd; color: #3c2994; font-weight: 650; }
+.directory-filters button span { margin-left: 2px; font-variant-numeric: tabular-nums; }
+#directory-search { flex: 0 1 230px; width: 100%; }
+.directory-list { max-height: 330px; }
+.directory-list th[scope="col"] { position: sticky; inset: 0 auto auto auto; z-index: 2; }
+.directory-list .account-table th[scope="col"]:first-child { position: sticky; left: auto; }
+.directory-list .account-table td { white-space: pre-line; }
 .portal-section-header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: end; gap: 12px; }
 .portal-section-header label { width: min(100%, 330px); }
 .portal-section-header p, #reset-target, #mark-target { margin: 4px 0 0; color: var(--muted); font-size: 13px; }

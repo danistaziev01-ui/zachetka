@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#191b39">
   <title>Личный кабинет — Зачётка</title>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="portal.css?v=directory-1">
   <script src="portal-config.js" defer></script>
-  <script src="portal.js" defer></script>
+  <script src="portal.js?v=directory-1" defer></script>
 </head>
 <body class="portal">
   <header class="portal-header">
@@ -33,6 +33,22 @@
       </form>
     </section>
     <section id="admin-panel" hidden aria-label="Управление дневником">
+      <section class="panel directory" aria-labelledby="directory-heading">
+        <div class="portal-section-header">
+          <h2 id="directory-heading">Преподаватели, студенты и группы</h2>
+          <button type="button" class="row-action" id="refresh-directory">Обновить список</button>
+        </div>
+        <div class="directory-tools">
+          <div class="directory-filters" role="group" aria-label="Какой список показать">
+            <button type="button" data-directory="teacher" aria-pressed="true">Преподаватели <span id="teacher-total"></span></button>
+            <button type="button" data-directory="student" aria-pressed="false">Студенты <span id="student-total"></span></button>
+            <button type="button" data-directory="group" aria-pressed="false">Группы <span id="group-total"></span></button>
+          </div>
+          <label class="sr-only" for="directory-search">Поиск по текущему списку</label>
+          <input id="directory-search" type="search" placeholder="Поиск по списку" autocomplete="off">
+        </div>
+        <div id="account-list" class="portal-table directory-list" role="region" tabindex="0" aria-label="Список преподавателей"></div>
+      </section>
       <div class="admin-grid">
         <section class="panel">
           <h2>Новая группа</h2>
@@ -54,7 +70,7 @@
             <label>Фамилия и имя<input name="fullName" required maxlength="120"></label>
             <label>Роль<select name="role"><option value="student">Студент</option><option value="teacher">Преподаватель</option></select></label>
             <label id="account-group-label">Группа<select name="groupId" required></select></label>
-            <label>Логин<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" title="От 3 до 32 символов. Латинские буквы, цифры, точка, дефис или подчёркивание." autocapitalize="none" spellcheck="false"></label>
+            <label>Логин<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,31}" title="От 3 до 32 символов. Латинские буквы, цифры, дефис или подчёркивание." autocomplete="off" autocapitalize="none" spellcheck="false"><small>3–32 символа без точек. Например, ivanov_1.</small></label>
             <label>Начальный пароль<input name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"><small>Минимум 12 символов. Передайте пароль пользователю лично.</small></label>
             <button class="primary" type="submit">Создать аккаунт</button>
           </form>
@@ -64,16 +80,13 @@
           <form id="assignment-form" class="portal-form">
             <label>Группа<select name="groupId" required></select></label>
             <label>Дисциплина<select name="subjectId" required></select></label>
-            <label>Преподаватель<select name="teacherId" required></select></label>
+            <label>Преподаватель<select name="teacherId" required aria-describedby="assignment-hint"></select></label>
+            <p id="assignment-hint" class="assignment-hint"></p>
             <button class="primary" type="submit">Сохранить назначение</button>
           </form>
           <ul id="assignments" class="assignments"></ul>
         </section>
       </div>
-      <section class="panel accounts">
-        <h2>Пользователи</h2>
-        <div id="account-list" class="portal-table" role="region" tabindex="0" aria-label="Список пользователей"></div>
-      </section>
     </section>
     <section id="journal-panel" class="panel" hidden aria-labelledby="journal-heading">
       <div class="portal-section-header">
