@@ -252,7 +252,7 @@ function showLogin() {
 async function openCabinet() {
   const viewer = await request("/auth/v1/user");
   const [account] = await list("zd_profiles", {
-    id: "eq." + viewer.id, select: "id,full_name,role,group_id",
+    id: "eq." + viewer.id, select: "id,full_name,role,group_id,student_subgroup",
   });
   if (!account) {
     showLogin();
@@ -310,11 +310,12 @@ function rowName(row, value) {
 async function loadAdmin() {
   const account = profile;
   const version = ++adminVersion;
-  const [groups, subjects, users, journals] = await Promise.all([
+  const [groups, subjects, users, journals, timetableTeachers] = await Promise.all([
     list("zd_groups", { order: "name.asc,id.asc" }),
     list("zd_subjects", { order: "name.asc,id.asc" }),
     list("zd_profiles", { order: "full_name.asc,id.asc" }),
     list("zd_journals"),
+    list("zd_timetable_teachers", { order: "journal_id.asc,teacher_id.asc" }),
   ]);
   if (account !== profile || version !== adminVersion) return;
   const names = (rows, field) => new Map(rows.map((row) => [row.id, row[field]]));
@@ -332,8 +333,14 @@ async function loadAdmin() {
     (user) => user.full_name + " · " + user.username);
   assignment.elements.teacherId.disabled = teachers.length === 0;
   id("assignment-hint").textContent = teachers.length ? "" : "Создайте аккаунт с ролью «Преподаватель», чтобы сделать назначение.";
-  const labels = journals.map((journal) => [groupNames.get(journal.group_id), subjectNames.get(journal.subject_id),
-    userNames.get(journal.teacher_id)].join(" · "));
+  const teachersByJournal = new Map(journals.map((journal) => [
+    journal.id, new Set(journal.teacher_id ? [journal.teacher_id] : []),
+  ]));
+  for (const { journal_id, teacher_id } of timetableTeachers) teachersByJournal.get(journal_id)?.add(teacher_id);
+  const labels = journals.map((journal) => {
+    const instructors = [...teachersByJournal.get(journal.id)].map((teacherId) => userNames.get(teacherId)).join(", ");
+    return [groupNames.get(journal.group_id), subjectNames.get(journal.subject_id), instructors || "Преподаватель не назначен"].join(" · ");
+  });
   id("assignments").replaceChildren(...labels.map((label) => {
     const item = document.createElement("li");
     item.textContent = label;
@@ -348,10 +355,14 @@ async function loadAdmin() {
   const teacherAssignments = new Map();
   const groupAssignments = new Map();
   for (const journal of journals) {
-    if (!teacherAssignments.has(journal.teacher_id)) teacherAssignments.set(journal.teacher_id, []);
     if (!groupAssignments.has(journal.group_id)) groupAssignments.set(journal.group_id, []);
-    teacherAssignments.get(journal.teacher_id).push(groupNames.get(journal.group_id) + " · " + subjectNames.get(journal.subject_id));
-    groupAssignments.get(journal.group_id).push(subjectNames.get(journal.subject_id) + " · " + userNames.get(journal.teacher_id));
+    const instructors = teachersByJournal.get(journal.id);
+    for (const teacherId of instructors) {
+      if (!teacherAssignments.has(teacherId)) teacherAssignments.set(teacherId, []);
+      teacherAssignments.get(teacherId).push(groupNames.get(journal.group_id) + " · " + subjectNames.get(journal.subject_id));
+    }
+    const instructorNames = [...instructors].map((teacherId) => userNames.get(teacherId)).join(", ");
+    groupAssignments.get(journal.group_id).push(subjectNames.get(journal.subject_id) + " · " + (instructorNames || "Преподаватель не назначен"));
   }
 
   adminDirectory = {
@@ -374,7 +385,7 @@ function renderDirectory() {
   if (!adminDirectory) return;
   const settings = {
     teacher: { label: "Список преподавателей", empty: "Преподавателей пока нет.", headers: ["Преподаватель", "Логин", "Группы и дисциплины", "Действие"] },
-    student: { label: "Список студентов", empty: "Студентов пока нет.", headers: ["Студент", "Логин", "Группа", "Действие"] },
+    student: { label: "Список студентов", empty: "Студентов пока нет.", headers: ["Студент", "Логин", "Группа", "Подгруппа", "Действие"] },
     group: { label: "Список групп", empty: "Групп пока нет.", headers: ["Группа", "Студентов", "Состав группы", "Дисциплины и преподаватели"] },
   };
   for (const [type, rows] of Object.entries(adminDirectory)) id(type + "-total").textContent = rows.length;
@@ -395,6 +406,32 @@ function renderDirectory() {
     rowName(row, name);
     for (const value of cells) row.insertCell().textContent = value;
     if (!user) continue;
+    if (directoryKind === "student") {
+      const picker = document.createElement("select");
+      picker.className = "subgroup-picker";
+      picker.setAttribute("aria-label", "Подгруппа: " + name);
+      picker.append(new Option("Не назначена", ""), new Option("1", "1"), new Option("2", "2"));
+      picker.value = user.student_subgroup ?? "";
+      picker.addEventListener("change", async () => {
+        picker.disabled = true;
+        const subgroup = picker.value ? Number(picker.value) : null;
+        try {
+          const saved = await request("/rest/v1/zd_profiles", {
+            method: "PATCH", query: { id: "eq." + user.id }, prefer: "return=representation",
+            body: { student_subgroup: subgroup },
+          });
+          if (!saved?.length) throw new Error("Не удалось назначить подгруппу.");
+          user.student_subgroup = subgroup;
+          if (profile) report(subgroup == null ? "Подгруппа снята." : "Подгруппа сохранена.");
+        } catch (error) {
+          picker.value = user.student_subgroup ?? "";
+          report(messageFor(error), true);
+        } finally {
+          picker.disabled = false;
+        }
+      });
+      row.insertCell().append(picker);
+    }
     const reset = document.createElement("button");
     reset.type = "button";
     reset.className = "row-action";
@@ -525,13 +562,14 @@ function openMarkEditor(lesson, studentId, journal, mark, label) {
 async function loadJournals() {
   const account = profile;
   const journals = await list("zd_journals", {
-    select: "id,group_id,zd_groups(name),zd_subjects(name)",
+    select: "id,group_id,teacher_id,zd_groups(name),zd_subjects(name)",
   });
   if (account !== profile) return;
   const picker = id("journal-picker");
   selectOptions(picker, journals, "Выберите журнал", (row) => row.zd_subjects.name + " · " + row.zd_groups.name);
   picker.disabled = journals.length === 0;
   if (!picker.value && journals.length) picker.value = journals[0].id;
+  picker.journals = journals;
   picker.onchange = () => {
     resetLessonForm();
     const chosen = journals.find((journal) => journal.id === picker.value);
@@ -555,9 +593,9 @@ async function loadJournal(journal) {
   id("journal-hint").textContent = "Загрузка журнала…";
   container.replaceChildren();
   const [lessons, students] = await Promise.all([
-    list("zd_lessons", { journal_id: "eq." + journal.id, select: "id,held_on,title,kind,grading,zd_marks(student_id,mark)", order: "held_on.asc,title.asc,id.asc" }),
+    list("zd_lessons", { journal_id: "eq." + journal.id, select: "id,held_on,title,kind,grading,subgroup,starts_at,ends_at,room,instructor_name,zd_marks(student_id,mark)", order: "held_on.asc,starts_at.asc.nullslast,title.asc,subgroup.asc.nullslast,id.asc" }),
     teacherMode
-      ? list("zd_profiles", { group_id: "eq." + journal.group_id, role: "eq.student", select: "id,full_name", order: "full_name.asc,id.asc" })
+      ? list("zd_profiles", { group_id: "eq." + journal.group_id, role: "eq.student", select: "id,full_name,student_subgroup", order: "full_name.asc,id.asc" })
       : Promise.resolve([viewer]),
   ]);
   if (version !== journalVersion || profile !== viewer) return;
@@ -571,7 +609,13 @@ async function loadJournal(journal) {
   const { table, body } = tableWithHead(["Студент", ...columns, "Записей", "Пропуски"], "real-journal");
   for (const [index, lesson] of lessons.entries()) {
     const detail = document.createElement("small");
-    detail.textContent = lesson.title;
+    detail.className = "lesson-details";
+    const period = lesson.starts_at && lesson.ends_at
+      ? lesson.starts_at.slice(0, 5) + "–" + lesson.ends_at.slice(0, 5) : null;
+    detail.textContent = [
+      period, lesson.title, lesson.subgroup ? "Подгруппа " + lesson.subgroup : null,
+      lesson.instructor_name ?? (period ? "Преподаватель не назначен" : null), lesson.room,
+    ].filter(Boolean).join("\n");
     const header = table.tHead.rows[0].cells[index + 1];
     header.append(detail);
     if (teacherMode && lesson.kind === "custom") {
@@ -588,19 +632,28 @@ async function loadJournal(journal) {
   for (const student of students) {
     const row = body.insertRow();
     rowName(row, student.full_name);
+    if (student.student_subgroup) {
+      const group = document.createElement("small");
+      group.className = "student-subgroup";
+      group.textContent = "Подгруппа " + student.student_subgroup;
+      row.cells[0].append(group);
+    }
     let count = 0;
     let absences = 0;
     for (const [index, lesson] of lessons.entries()) {
       const mark = marksByLesson[index].get(student.id);
       if (mark === "Н") absences++;
       if (mark != null) count++;
-      const badge = document.createElement(teacherMode ? "button" : "span");
+      const editable = teacherMode && (!lesson.subgroup || lesson.subgroup === student.student_subgroup);
+      const badge = document.createElement(editable ? "button" : "span");
       const scoreClass = mark === "Н" ? "absent" : mark === "+" ? "high" : mark != null ? "mid" : "empty";
       badge.className = "mark " + scoreClass;
       badge.textContent = mark ?? "—";
       const label = [student.full_name, columns[index], lesson.title, mark === "Н" ? "пропуск" : mark ?? "нет записи"].join(", ");
-      badge.title = label;
-      if (teacherMode) {
+      badge.title = teacherMode && !editable
+        ? student.student_subgroup ? "Студент в другой подгруппе" : "Студенту ещё не назначена подгруппа"
+        : label;
+      if (editable) {
         badge.type = "button";
         badge.setAttribute("aria-label", label + ". Редактировать");
         badge.addEventListener("click", () => openMarkEditor(lesson, student.id, journal, mark, label));
@@ -715,8 +768,14 @@ handleForm("lesson-form", async (values) => {
     });
     if (!updated?.length) throw new Error("Занятие недоступно для редактирования.");
   } else {
+    const picker = id("journal-picker");
+    const journal = picker.journals?.find((entry) => entry.id === picker.value);
+    if (!journal) throw new Error("Выберите журнал.");
     await request("/rest/v1/zd_lessons", {
-      method: "POST", body: { ...fields, kind, journal_id: id("journal-picker").value },
+      method: "POST", body: {
+        ...fields, kind, journal_id: journal.id,
+        ...(profile.id === journal.teacher_id ? {} : { teacher_id: profile.id }),
+      },
     });
   }
   resetLessonForm();

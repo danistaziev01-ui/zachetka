@@ -48,6 +48,9 @@ body.portal { display: block; }
 .custom-grading legend { padding: 0 4px; font-size: 13px; font-weight: 650; }
 .custom-grading textarea { resize: vertical; }
 .edit-lesson { margin-top: 5px; }
+.lesson-details { white-space: pre-line; }
+.student-subgroup { display: block; margin-top: 3px; font-weight: 500; color: var(--muted); }
+.subgroup-picker { min-width: 112px; min-height: 32px; padding: 4px 6px; }
 .portal-table { overflow-x: auto; margin-top: 14px; }
 .portal-table table { min-width: 500px; }
 .portal-table .account-table th:first-child { position: static; width: auto; box-shadow: none; }
